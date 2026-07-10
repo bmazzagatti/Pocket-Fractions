@@ -4,6 +4,8 @@ import UIKit
 enum ConvertMode: String, CaseIterable, Identifiable {
     case fracToDec = "Fraction → Decimal"
     case decToFrac = "Decimal → Fraction"
+    case fractionMath = "Fraction Math"
+    case fractionMulDiv = "Fraction ×÷"
     case inchesToMM = "Inches → mm"
     case mmToInches = "mm → Inches"
     var id: String { rawValue }
@@ -18,13 +20,33 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
+            innerBody
+        }
+        .overlay(alignment: .topTrailing) {
+          Image("MazzLabM")
+            .resizable()
+            .scaledToFit()
+            .frame(width: 32)
+            .padding(.top, 4)
+            .padding(.trailing, 16)
+        }
+    }
+
+    private var innerBody: some View {
             Form {
                 Section {
                     Picker("Mode", selection: $mode) {
-                        ForEach(ConvertMode.allCases) { m in
-                            Text(m.rawValue).tag(m)
-                        }
+                        Text(ConvertMode.fracToDec.rawValue).tag(ConvertMode.fracToDec)
+                        Text(ConvertMode.decToFrac.rawValue).tag(ConvertMode.decToFrac)
+                        Text(ConvertMode.fractionMath.rawValue).tag(ConvertMode.fractionMath)
+                        Text(ConvertMode.fractionMulDiv.rawValue).tag(ConvertMode.fractionMulDiv)
+
+                        Divider()
+
+                        Text(ConvertMode.inchesToMM.rawValue).tag(ConvertMode.inchesToMM)
+                        Text(ConvertMode.mmToInches.rawValue).tag(ConvertMode.mmToInches)
                     }
+                    .pickerStyle(.menu)
 
                     TextField(placeholderText, text: $input)
                         .keyboardType(.numbersAndPunctuation)
@@ -68,7 +90,6 @@ struct ContentView: View {
                 result = "—"
                 error = nil
             }
-        }
     }
 
     private var placeholderText: String {
@@ -77,6 +98,8 @@ struct ContentView: View {
         case .decToFrac: return "e.g. 0.3125"
         case .inchesToMM: return "e.g. 1 3/8 or 2.5"
         case .mmToInches: return "e.g. 35 or 12.7"
+        case .fractionMath: return "e.g. 1/2 + 3/4"
+        case .fractionMulDiv: return "e.g. 1/2 * 3/4 or 1/2 / 3/4"
         }
     }
 
@@ -124,6 +147,22 @@ struct ContentView: View {
             let inches = mm / 25.4
             let frac = FractionMath.decimalToFractionString(inches, maxDenominator: 64)
             result = "\(frac) in"
+
+        case .fractionMath:
+            guard let parts = FractionMath.evaluateFractionExpression(trimmed) else {
+                error = "Couldn’t parse. Use a/b + c/d or a/b - c/d"
+                result = "—"
+                return
+            }
+            result = FractionMath.formatFractionParts(numerator: parts.numerator, denominator: parts.denominator)
+
+        case .fractionMulDiv:
+            guard let parts = FractionMath.evaluateFractionMulDivExpression(trimmed) else {
+                error = "Couldn’t parse. Use a/b * c/d or a/b / c/d"
+                result = "—"
+                return
+            }
+            result = FractionMath.formatFractionParts(numerator: parts.numerator, denominator: parts.denominator)
         }
     }
 }
@@ -160,6 +199,105 @@ enum FractionMath {
               let den = Double(comps[1]),
               den != 0 else { return nil }
         return num / den
+    }
+
+    private static func parseFractionParts(_ s: String) -> (numerator: Int, denominator: Int)? {
+        let comps = s.split(separator: "/")
+        guard comps.count == 2,
+              let num = Int(comps[0].trimmingCharacters(in: .whitespaces)),
+              let den = Int(comps[1].trimmingCharacters(in: .whitespaces)),
+              den != 0 else { return nil }
+        return (num, den)
+    }
+
+    static func evaluateFractionExpression(_ s: String) -> (numerator: Int, denominator: Int)? {
+        let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        var operatorIndex: String.Index? = nil
+        var isSubtraction = false
+
+        var searchIndex = trimmed.index(after: trimmed.startIndex)
+        while searchIndex < trimmed.endIndex {
+            let char = trimmed[searchIndex]
+            if char == "+" || char == "-" {
+                operatorIndex = searchIndex
+                isSubtraction = (char == "-")
+                break
+            }
+            searchIndex = trimmed.index(after: searchIndex)
+        }
+
+        guard let opIndex = operatorIndex else { return nil }
+
+        let leftPart = trimmed[trimmed.startIndex..<opIndex]
+            .trimmingCharacters(in: .whitespaces)
+        let rightPart = trimmed[trimmed.index(after: opIndex)...]
+            .trimmingCharacters(in: .whitespaces)
+
+        guard let left = parseFractionParts(leftPart),
+              let right = parseFractionParts(rightPart) else { return nil }
+
+        let combinedNum = isSubtraction
+            ? (left.numerator * right.denominator - right.numerator * left.denominator)
+            : (left.numerator * right.denominator + right.numerator * left.denominator)
+        let combinedDen = left.denominator * right.denominator
+
+        let g = gcd(combinedNum, combinedDen)
+        return (combinedNum / g, combinedDen / g)
+    }
+
+    static func evaluateFractionMulDivExpression(_ s: String) -> (numerator: Int, denominator: Int)? {
+        let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        if let starIndex = trimmed.firstIndex(of: "*") {
+            let leftPart = trimmed[trimmed.startIndex..<starIndex]
+                .trimmingCharacters(in: .whitespaces)
+            let rightPart = trimmed[trimmed.index(after: starIndex)...]
+                .trimmingCharacters(in: .whitespaces)
+
+            guard let left = parseFractionParts(leftPart),
+                  let right = parseFractionParts(rightPart) else { return nil }
+
+            let num = left.numerator * right.numerator
+            let den = left.denominator * right.denominator
+            let g = gcd(num, den)
+            return (num / g, den / g)
+        }
+
+        let slashIndices = trimmed.indices.filter { trimmed[$0] == "/" }
+        guard slashIndices.count == 3 else { return nil }
+
+        let divideIndex = slashIndices[1]
+        let leftPart = trimmed[trimmed.startIndex..<divideIndex]
+            .trimmingCharacters(in: .whitespaces)
+        let rightPart = trimmed[trimmed.index(after: divideIndex)...]
+            .trimmingCharacters(in: .whitespaces)
+
+        guard let left = parseFractionParts(leftPart),
+              let right = parseFractionParts(rightPart),
+              right.numerator != 0 else { return nil }
+
+        let num = left.numerator * right.denominator
+        let den = left.denominator * right.numerator
+        let g = gcd(num, den)
+        return (num / g, den / g)
+    }
+
+    static func formatFractionParts(numerator: Int, denominator: Int) -> String {
+        let sign = numerator < 0 ? "-" : ""
+        let n = abs(numerator)
+        let whole = n / denominator
+        let remainder = n % denominator
+
+        if remainder == 0 {
+            return "\(sign)\(whole)"
+        } else if whole == 0 {
+            return "\(sign)\(remainder)/\(denominator)"
+        } else {
+            return "\(sign)\(whole) \(remainder)/\(denominator)"
+        }
     }
 
     static func formatDecimal(_ d: Double) -> String {

@@ -22,8 +22,8 @@ struct RootView: View {
       }
     }
     .onAppear {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-        withAnimation(.easeInOut(duration: 0.3)) {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+        withAnimation(.easeInOut(duration: 0.4)) {
           showSplash = false
         }
       }
@@ -35,10 +35,23 @@ struct RootView: View {
       ZStack {
         Color("SplashBackground")
           .ignoresSafeArea()
-        Image("MazzLabLogo")
+        
+        VStack{
+          Spacer()
+        
+        Image("PocketFractionsLogo")
           .resizable()
           .scaledToFit()
-          .frame(width: 260)
+          .frame(width: 360)
+          
+        Spacer()
+          
+        Image("MazzLabLogo")
+            .resizable()
+            .scaledToFit()
+            .frame(width: 140)
+            .padding(.bottom, 40)
+        }
       }
     }
   }
